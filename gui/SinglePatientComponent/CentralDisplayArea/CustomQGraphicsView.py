@@ -187,12 +187,23 @@ class CustomQGraphicsView(QGraphicsView):
             volx, voly = self.__from_graphics_position_to_raw_volume_position(graphics_item_point)
             self.coordinates_changed.emit(volx, voly)
         elif self.right_button_on_hold:
+            # Capture the scene position under the cursor before the zoom changes scene geometry.
+            cursor_vp = QPoint(int(event.localPos().x()), int(event.localPos().y()))
+            scene_before = self.mapToScene(cursor_vp)
+
+            old_zoom = self.zoom_ratio
             if event.globalPos().y() > self.clicked_right_pos.y():
                 self.zoom_ratio = min(4.0, self.zoom_ratio + 0.025)
             else:
                 self.zoom_ratio = max(0.5, self.zoom_ratio - 0.025)
-            # print("Debug - Zoom ratio: {}".format(self.zoom_ratio))
+
             self.__repaint_view()
+
+            # Reposition scrollbars so the image point under the cursor stays fixed.
+            # Scene coordinates scale proportionally with zoom_ratio since the pixmap is rebuilt.
+            zoom_factor = self.zoom_ratio / old_zoom
+            self.horizontalScrollBar().setValue(int(scene_before.x() * zoom_factor - cursor_vp.x()))
+            self.verticalScrollBar().setValue(int(scene_before.y() * zoom_factor - cursor_vp.y()))
             self.clicked_right_pos = event.globalPos()
 
     def dragEnterEvent(self, event):

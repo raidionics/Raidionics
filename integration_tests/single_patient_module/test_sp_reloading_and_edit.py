@@ -166,6 +166,65 @@ def test_patient_raidionics_annotation_edit(qtbot, test_location, test_data_fold
             logging.error("Error: {}.\nStack: {}".format(e, traceback.format_exc()))
             return
 
+def test_patient_atlas_panel_population(qtbot, test_location, test_data_folder, window):
+    """
+    Verifies that when a patient containing atlas volumes is loaded from a .raidionics scene file,
+    the atlas layers panel (right-hand side) is correctly populated without requiring a full numpy
+    array load (i.e., lazy loading does not break panel population).
+    """
+    try:
+        qtbot.addWidget(window)
+        qtbot.mouseClick(window.welcome_widget.left_panel_single_patient_pushbutton, Qt.MouseButton.LeftButton)
+
+        raidionics_filename = os.path.join(test_data_folder, 'Raidionics', "patients", "patient1",
+                                           "patient1_scene.raidionics")
+        window.single_patient_widget.import_data_dialog.reset()
+        window.single_patient_widget.import_data_dialog.set_parsing_filter("patient")
+        window.single_patient_widget.import_data_dialog.setup_interface_from_files([raidionics_filename])
+        window.single_patient_widget.import_data_dialog.__on_exit_accept_clicked()
+        if platform.system() == 'Darwin' and platform.processor() != 'arm':
+            sleep(1)
+        else:
+            sleep(5)
+        # with qtbot.waitSignal(window.single_patient_widget.results_panel.patient_selected, timeout=15000):
+        #     window.single_patient_widget.import_data_dialog.__on_exit_accept_clicked()
+
+        # --- Internal data structure check ---
+        n_atlases = len(SoftwareConfigResources.getInstance().get_active_patient().get_all_atlas_volumes_uids())
+        assert n_atlases > 0, "patient1 should have at least one atlas volume"
+
+        # --- GUI layer panel check ---
+        atlas_panel = window.single_patient_widget.layers_panel.timestamp_layer_widget\
+            .get_timestamp_widget_by_visible_name("T0").atlases_collapsiblegroupbox
+        assert atlas_panel.get_layer_widget_length() == 0, "The FLAIR sequence should not have any atlas connected."
+
+        # Setting the T1-CE input volume visible
+        qtbot.mouseClick(window.single_patient_widget.layers_panel.timestamp_layer_widget.get_timestamp_widget_by_index(
+            0).volumes_collapsiblegroupbox.get_layer_widget_by_index(1).display_toggle_radiobutton,
+                         Qt.MouseButton.LeftButton)
+        assert window.single_patient_widget.center_panel.display_area_widget.displayed_image_uid == SoftwareConfigResources.getInstance().get_active_patient().get_mri_volume_by_display_name(
+            "2307_Case27-T1").unique_id
+
+        # --- GUI layer panel check ---
+        atlas_panel = window.single_patient_widget.layers_panel.timestamp_layer_widget\
+            .get_timestamp_widget_by_visible_name("T0").atlases_collapsiblegroupbox
+        assert atlas_panel.get_layer_widget_length() == n_atlases, \
+            "Atlas panel widget count ({}) must match internal atlas count ({})".format(
+                atlas_panel.get_layer_widget_length(), n_atlases)
+
+        # Ensuring all structures for each atlas are also properly populated in the side panel
+        atlas_widget = atlas_panel.get_layer_widget_by_index(0)
+        n_labels = len(atlas_widget.detailed_structures_collapsiblegoupbox.visible_labels)
+        assert n_labels > 0, \
+            "Atlas visible_labels dict must be populated from CSV at load time without triggering a numpy load"
+
+    except Exception as e:
+        if platform.system() == 'Darwin':
+            logging.error("Error: {}.\nStack: {}".format(e, traceback.format_exc()))
+            return
+        raise
+
+
 def test_cleanup(window):
     if window.logs_thread.isRunning():
         window.logs_thread.stop()

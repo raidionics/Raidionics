@@ -300,6 +300,11 @@ class MRIVolume:
 
     @property
     def display_volume(self) -> np.ndarray:
+        """
+        Lazily loads the volume from disk on first access after patient selection or memory release.
+        """
+        if self._display_volume is None:
+            self.load_in_memory()
         return self._display_volume
 
     @display_volume.setter
@@ -520,17 +525,17 @@ class MRIVolume:
             # be manually imported into the software.
             self.resampled_input_volume_filepath = os.path.join(self.output_patient_folder,
                                                                  parameters['resample_input_filepath'])
-            if os.path.exists(self.resampled_input_volume_filepath):
-                self._resampled_input_volume = nib.load(self.resampled_input_volume_filepath).get_fdata()[:]
-            else:
-                # Patient wasn't saved after loading, hence the volume was not stored on disk and must be recomputed
-                self.__generate_standardized_input_volume()
+            # if os.path.exists(self.resampled_input_volume_filepath):
+            #     self._resampled_input_volume = nib.load(self.resampled_input_volume_filepath).get_fdata()[:]
+            # else:
+            #     # Patient wasn't saved after loading, hence the volume was not stored on disk and must be recomputed
+            #     self.__generate_standardized_input_volume()
 
             if 'registered_volume_filepaths' in parameters.keys():
                 for k in list(parameters['registered_volume_filepaths'].keys()):
                     self.registered_volume_filepaths[k] = os.path.join(self.output_patient_folder,
                                                                        parameters['registered_volume_filepaths'][k])
-                    self.registered_volumes[k] = nib.load(self.registered_volume_filepaths[k]).get_fdata()[:]
+                    # self.registered_volumes[k] = nib.load(self.registered_volume_filepaths[k]).get_fdata()[:]
         except Exception as e:
             raise RuntimeError("""Reloading radiological structure from disk failed for {} with {}.""".format(self.display_name, e))
 
@@ -619,5 +624,5 @@ class MRIVolume:
             image_res = tmp * 255.
         image_res = image_res.astype('uint8')
 
-        self._display_volume = deepcopy(image_res)
+        self._display_volume = image_res.copy()
         self._contrast_changed = True

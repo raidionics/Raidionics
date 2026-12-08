@@ -6,6 +6,7 @@ import os
 import logging
 from gui.SinglePatientComponent.PatientResultsSidePanel.SinglePatientResultsWidget import SinglePatientResultsWidget
 from gui.UtilsWidgets.CustomQDialog.SavePatientChangesDialog import SavePatientChangesDialog
+from gui.PatientLoadWorker import PatientLoadWorker
 from utils.software_config import SoftwareConfigResources
 
 
@@ -370,9 +371,15 @@ class PatientResultsSinglePatientSidePanelWidget(QWidget):
         # A patient is to be displayed at all time, if applicable
         if len(self.patient_results_widgets) != 0:
             new_active_uid = list(self.patient_results_widgets.keys())[0]
-            SoftwareConfigResources.getInstance().set_active_patient(patient_uid=new_active_uid)
+            # SoftwareConfigResources.getInstance().set_active_patient(patient_uid=new_active_uid)
             self.patient_results_widgets[new_active_uid].set_stylesheets(selected=True)
-            self.patient_selected.emit(new_active_uid)
+            # self.patient_selected.emit(new_active_uid)
+            if hasattr(self, '_patient_load_worker') and self._patient_load_worker.isRunning():
+                self._patient_load_worker.finished.disconnect()
+            self._patient_load_worker = PatientLoadWorker(new_active_uid, None)
+            self._patient_load_worker.finished.connect(self.__on_patient_load_finished)
+            self._patient_load_worker.finished.connect(self._patient_load_worker.deleteLater)
+            self._patient_load_worker.start()
         else:
             SoftwareConfigResources.getInstance().set_active_patient(patient_uid=None)
             self.reset_interface_requested.emit()
@@ -420,6 +427,15 @@ class PatientResultsSinglePatientSidePanelWidget(QWidget):
         # When a patient is selected in the left panel, a visual update of the central/right panel is triggered
         self.patient_selected.emit(widget_id)
         self.adjustSize()  # To trigger a removal of the side scroll bar if needs be.
+
+    def __on_patient_load_finished(self, patient_uid: str) -> None:
+        """
+        Called by PatientLoadWorker once release-from-memory and load-in-memory have completed.
+        Guards against stale signals when the user switches patients faster than loading completes.
+        """
+        if patient_uid == SoftwareConfigResources.getInstance().get_active_patient_uid():
+            self.patient_selected.emit(patient_uid)
+            self.adjustSize()
 
     def on_add_new_empty_patient(self):
         if SoftwareConfigResources.getInstance().active_patient_name and\

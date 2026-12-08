@@ -92,11 +92,13 @@ class AtlasVolume:
 
     def __init_from_scratch(self) -> None:
         """
-
+        Initialise metadata only (CSV description, display name). Array loading is deferred to
+        load_in_memory() / get_one_hot_display_volume() so that creating a new atlas object
+        (e.g. from pipeline output) does not block the GUI thread.
         """
         try:
-            self.__generate_standardized_input_volume()
-            # self.__generate_display_volume()
+            # self.__generate_standardized_input_volume()
+            ## self.__generate_display_volume()
 
             if not self._class_description_filename or not os.path.exists(self._class_description_filename):
                 logging.info("Atlas provided without a description file with location {}.\n".format(self._raw_input_filepath))
@@ -142,17 +144,17 @@ class AtlasVolume:
 
             self._resampled_input_volume_filepath = os.path.join(self._output_patient_folder,
                                                                  parameters['resample_input_filepath'])
-            if os.path.exists(self._resampled_input_volume_filepath):
-                self._resampled_input_volume = nib.load(self._resampled_input_volume_filepath).get_fdata()[:]
-            else:
-                # Patient wasn't saved after loading, hence the volume was not stored on disk and must be recomputed
-                self.__generate_standardized_input_volume()
+            # if os.path.exists(self._resampled_input_volume_filepath):
+            #     self._resampled_input_volume = nib.load(self._resampled_input_volume_filepath).get_fdata()[:]
+            # else:
+            #     # Patient wasn't saved after loading, hence the volume was not stored on disk and must be recomputed
+            #     self.__generate_standardized_input_volume()
 
             if 'atlas_space_filepaths' in parameters.keys():
                 for k in list(parameters['atlas_space_filepaths'].keys()):
                     self.atlas_space_filepaths[k] = os.path.join(self._output_patient_folder,
                                                                        parameters['atlas_space_filepaths'][k])
-                    self.atlas_space_volumes[k] = nib.load(self.atlas_space_filepaths[k]).get_fdata()[:]
+                    # self.atlas_space_volumes[k] = nib.load(self.atlas_space_filepaths[k]).get_fdata()[:]
 
             if 'display_colors' in parameters.keys():
                 self._class_display_color = {int(k): v for k, v in parameters['display_colors'].items()}
@@ -164,12 +166,21 @@ class AtlasVolume:
 
     def load_in_memory(self) -> None:
         try:
+            if self._resampled_input_volume is None:
+                if self._resampled_input_volume_filepath and os.path.exists(self._resampled_input_volume_filepath):
+                    self._resampled_input_volume = nib.load(self._resampled_input_volume_filepath).get_fdata()[:]
+                else:
+                    self.__generate_standardized_input_volume()
+            for k, fp in self._atlas_space_filepaths.items():
+                if k not in self._atlas_space_volumes and os.path.exists(fp):
+                    self._atlas_space_volumes[k] = nib.load(fp).get_fdata()[:]
             self.__generate_display_volume()
         except Exception as e:
             raise ValueError("[AtlasStructure] Loading in memory failed with: {}".format(e))
 
     def release_from_memory(self) -> None:
         self._display_volume = None
+        self._resampled_input_volume = None
         self.atlas_space_volumes = {}
 
     @property
@@ -217,10 +228,28 @@ class AtlasVolume:
         logging.debug("Unsaved changes - Atlas volume parent mri uid changed to {}.".format(parent_uid))
 
     def get_one_hot_display_volume(self):
+        """
+        Lazily loads the atlas volume from disk on first access after patient selection or memory release.
+        """
+        if self._one_hot_display_volume is None:
+            self.load_in_memory()
         return self._one_hot_display_volume
 
     def get_structure_index_by_name(self, name: str) -> int:
-        label = int(self._class_description.loc[self._class_description['text'] == name]['label'].values[0])
+        """
+        Return the one-hot index of *name* within _visible_class_labels, or -1
+        if the label is not present in the current volume (e.g. a tract absent
+        in this particular patient's atlas).
+        """
+        # label = int(self._class_description.loc[self._class_description['text'] == name]['label'].values[0])
+        rows = self._class_description.loc[self._class_description['text'] == name]['label']
+        if rows.empty:
+            logging.warning("[AtlasVolume] Structure '{}' not found in description.".format(name))
+            return -1
+        label = int(rows.values[0])
+        if label not in self._visible_class_labels:
+            logging.debug("[AtlasVolume] Label {} ('{}') not present in this volume.".format(label, name))
+            return -1
         return self._visible_class_labels.index(label)
 
     def get_all_class_display_color(self):
@@ -335,6 +364,14 @@ class AtlasVolume:
 
     @property
     def visible_class_labels(self) -> List:
+        if not self._visible_class_labels and self._class_description is not None and len(self._class_description) > 0:
+            # Populate from the CSV description without loading the numpy array.
+            # This is sufficient for UI panel population. When the user actually displays a structure,
+            # get_one_hot_display_volume() triggers load_in_memory(), which re-derives _visible_class_labels
+            # from np.unique(volume) and overwrites this approximation with the exact values.
+            csv_labels = sorted([int(x) for x in self._class_description['label'].tolist()])
+            self._visible_class_labels = [0] + csv_labels
+            self._class_number = len(csv_labels)
         return self._visible_class_labels
 
     def delete(self):
@@ -386,8 +423,9 @@ class AtlasVolume:
             self._resampled_input_volume_filepath = os.path.join(self._output_patient_folder,
                                                                  self._timestamp_folder_name, 'display',
                                                                  self._unique_id + '_resampled.nii.gz')
-            nib.save(nib.Nifti1Image(self._resampled_input_volume, affine=self._default_affine),
-                     self._resampled_input_volume_filepath)
+            if self._resampled_input_volume is not None and not os.path.exists(self._resampled_input_volume_filepath):
+                nib.save(nib.Nifti1Image(self._resampled_input_volume, affine=self._default_affine),
+                         self._resampled_input_volume_filepath)
 
             # Parameters-filling operations
             volume_params = {}
@@ -448,15 +486,36 @@ class AtlasVolume:
                        UserPreferencesStructure.getInstance().display_space))
 
         try:
-            self._visible_class_labels = list(np.unique(self._display_volume))
-            self._class_number = len(self._visible_class_labels) - 1
-            self._one_hot_display_volume = np.zeros(shape=(self._display_volume.shape + (self._class_number + 1,)),
-                                                    dtype='uint8')
-            self._class_display_color = {}
-            self._class_display_opacity = {}
-            for c in range(1, self._class_number + 1):
-                self._class_display_color[c] = [255, 255, 255, 255]
-                self._class_display_opacity[c] = 50
-                self._one_hot_display_volume[..., c][self._display_volume == self._visible_class_labels[c]] = 1
+            # self._visible_class_labels = list(np.unique(self._display_volume))
+            # self._class_number = len(self._visible_class_labels) - 1
+            # self._one_hot_display_volume = np.zeros(shape=(self._display_volume.shape + (self._class_number + 1,)),
+            #                                         dtype='uint8')
+            # self._class_display_color = {}
+            # self._class_display_opacity = {}
+            # for c in range(1, self._class_number + 1):
+            #     self._class_display_color[c] = [255, 255, 255, 255]
+            #     self._class_display_opacity[c] = 50
+            #     self._one_hot_display_volume[..., c][self._display_volume == self._visible_class_labels[c]] = 1
+            # Use the CSV-defined label list rather than np.unique so that
+            # _visible_class_labels stays consistent with the description file.
+            # Labels absent from this patient's atlas volume simply produce an
+            # empty (all-zero) one-hot slice instead of causing an index mismatch.
+            if self._class_description is not None and len(self._class_description) > 0:
+                csv_labels = sorted([int(x) for x in self._class_description['label'].tolist()])
+            else:
+                # No description file: fall back to the unique values in the volume.
+                csv_labels = [int(x) for x in np.unique(self._display_volume) if x != 0]
+            self._visible_class_labels = [0] + csv_labels
+            self._class_number = len(csv_labels)
+            self._one_hot_display_volume = np.zeros(
+                shape=(self._display_volume.shape + (self._class_number + 1,)), dtype='uint8')
+            # Initialise colour/opacity only when they have not yet been set
+            # (e.g. restored from a saved patient scene).
+            if not self._class_display_color:
+                self._class_display_color = {c: [255, 255, 255, 255] for c in range(1, self._class_number + 1)}
+            if not self._class_display_opacity:
+                self._class_display_opacity = {c: 50 for c in range(1, self._class_number + 1)}
+            for c, label in enumerate(csv_labels, start=1):
+                self._one_hot_display_volume[..., c][self._display_volume == label] = 1
         except Exception as e:
             raise IndexError("Generating a one-hot version of the display volume failed with: {}".format(e))

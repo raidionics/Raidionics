@@ -9,6 +9,7 @@ import names
 from PySide6.QtCore import QSize
 import logging
 import json
+import threading
 
 from utils.data_structures.PatientParametersStructure import PatientParameters
 from utils.data_structures.StudyParametersStructure import StudyParameters
@@ -31,13 +32,13 @@ class SoftwareConfigResources:
     @staticmethod
     def getInstance():
         """ Static access method. """
-        if SoftwareConfigResources.__instance == None:
+        if SoftwareConfigResources.__instance is None:
             SoftwareConfigResources()
         return SoftwareConfigResources.__instance
 
     def __init__(self):
         """ Virtually private constructor. """
-        if SoftwareConfigResources.__instance != None:
+        if not SoftwareConfigResources.__instance is None:
             raise Exception("This class is a singleton!")
         else:
             SoftwareConfigResources.__instance = self
@@ -66,6 +67,7 @@ class SoftwareConfigResources:
         logger.setLevel(logging.DEBUG)
         logger.addHandler(handler)
 
+        self._patient_load_lock = threading.Lock()  # Prevents concurrent set_active_patient calls from multiple threads
         self.__set_default_values()
         # self._user_preferences = UserPreferencesStructure(self._user_preferences_filename)
         self.__set_default_stylesheet_components()
@@ -124,6 +126,7 @@ class SoftwareConfigResources:
         non_available_uid = True
         patient_uid = None
         logging.debug("New patient creation requested.")
+        # self._patient_load_lock = threading.Lock()  # Prevents concurrent set_active_patient calls from multiple threads
         try:
             while non_available_uid:
                 patient_uid = str(np.random.randint(0, 100000))
@@ -196,21 +199,23 @@ class SoftwareConfigResources:
             None if no error was collected, otherwise a string with a human-readable description of the error.
         """
         error_message = None
-        try:
-            if self.active_patient_name and patient_uid == self.active_patient_name:
-                # The active patient is already the requested active patient, nothing to do, no error to trigger.
-                return error_message
+        with self._patient_load_lock:
+            try:
+                if self.active_patient_name and patient_uid == self.active_patient_name:
+                    # Patient already marked as active (e.g. set directly by load_patient without I/O).
+                    # Volumes are loaded lazily via display_volume on first display access.
+                    return error_message
 
-            # NB: At the very first call, there is no previously active patient, hence the need for an if statement
-            if self.active_patient_name and self.active_patient_name in list(self.patients_parameters.keys()):
-                self.patients_parameters[self.active_patient_name].release_from_memory()
-            logging.debug("Active patient uid changed from {} to {}.".format(self.active_patient_name, patient_uid))
-            self.active_patient_name = patient_uid
-            if patient_uid:
-                self.patients_parameters[self.active_patient_name].load_in_memory()
-        except Exception:
-            logging.error("[Software error] Setting {} as active patient failed, with {}.\n".format(os.path.basename(patient_uid),
-                                                                                                    str(traceback.format_exc())))
+                # NB: At the very first call, there is no previously active patient, hence the need for an if statement
+                if self.active_patient_name and self.active_patient_name in list(self.patients_parameters.keys()):
+                    self.patients_parameters[self.active_patient_name].release_from_memory()
+                logging.debug("Active patient uid changed from {} to {}.".format(self.active_patient_name, patient_uid))
+                self.active_patient_name = patient_uid
+                # if patient_uid:
+                #     self.patients_parameters[self.active_patient_name].load_in_memory()
+            except Exception:
+                logging.error("[Software error] Setting {} as active patient failed, with {}.\n".format(os.path.basename(patient_uid),
+                                                                                                        str(traceback.format_exc())))
         return error_message
 
     def is_patient_list_empty(self) -> bool:

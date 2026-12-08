@@ -102,6 +102,7 @@ def run_pipeline(task: str, tumor_type: str, patient_parameters: PatientParamete
         pipeline = create_pipeline(tumor_type, patient_parameters, task)
         if pipeline == {}:
             queue.put((1, results))
+            return
 
         pipeline_filename = os.path.join(patient_parameters.output_folder, 'rads_pipeline.json')
         with open(pipeline_filename, 'w', newline='\n') as outfile:
@@ -148,6 +149,18 @@ def run_pipeline(task: str, tumor_type: str, patient_parameters: PatientParamete
     except Exception as e:
         logging.error('[Software error] Pipeline process for patient {}, for task {} failed.<br><br> Reason: {}. \n{}'.format(patient_parameters.unique_id,
                                                                                        task, e, traceback.format_exc()))
+        # if os.path.exists(rads_config_filename):
+        #     os.remove(rads_config_filename)
+        # if os.path.exists(pipeline_filename):
+        #     os.remove(pipeline_filename)
+        # if os.path.exists(os.path.join(patient_parameters.output_folder, 'pipeline_input')):
+        #     shutil.rmtree(os.path.join(patient_parameters.output_folder, 'pipeline_input'))
+        # if os.path.exists(os.path.join(patient_parameters.output_folder, 'reporting')):
+        #     shutil.rmtree(os.path.join(patient_parameters.output_folder, 'reporting'))
+        # if os.path.exists(os.path.join(patient_parameters.output_folder, "mri_sequences.csv")):
+        #     os.remove(os.path.join(patient_parameters.output_folder, "mri_sequences.csv"))
+        queue.put((1, results))
+    finally:
         if os.path.exists(rads_config_filename):
             os.remove(rads_config_filename)
         if os.path.exists(pipeline_filename):
@@ -158,20 +171,6 @@ def run_pipeline(task: str, tumor_type: str, patient_parameters: PatientParamete
             shutil.rmtree(os.path.join(patient_parameters.output_folder, 'reporting'))
         if os.path.exists(os.path.join(patient_parameters.output_folder, "mri_sequences.csv")):
             os.remove(os.path.join(patient_parameters.output_folder, "mri_sequences.csv"))
-
-        queue.put((1, results))
-
-    if os.path.exists(rads_config_filename):
-        os.remove(rads_config_filename)
-    if os.path.exists(pipeline_filename):
-        os.remove(pipeline_filename)
-    if os.path.exists(os.path.join(patient_parameters.output_folder, 'pipeline_input')):
-        shutil.rmtree(os.path.join(patient_parameters.output_folder, 'pipeline_input'))
-    if os.path.exists(os.path.join(patient_parameters.output_folder, 'reporting')):
-        shutil.rmtree(os.path.join(patient_parameters.output_folder, 'reporting'))
-    if os.path.exists(os.path.join(patient_parameters.output_folder, "mri_sequences.csv")):
-        os.remove(os.path.join(patient_parameters.output_folder, "mri_sequences.csv"))
-
     queue.put((0, results))
 
 

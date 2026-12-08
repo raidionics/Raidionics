@@ -133,24 +133,24 @@ class PatientParameters:
     def investigation_timestamps(self, value: Dict[str, InvestigationTimestamp]) -> None:
         self._investigation_timestamps = value
 
-    def set_output_directory(self, directory: str) -> None:
-        """
-        DEPRECATED. The output directory is not allowed to be changed on the fly, newly created patients will have
-        the modified output directory.
-        """
-        new_output_folder = os.path.join(directory, self._display_name.strip().lower().replace(" ", '_'))
-        shutil.move(src=self._output_folder, dst=new_output_folder, copy_function=shutil.copytree)
-        self._output_directory = directory
-        self._output_folder = new_output_folder
-        for im in self.mri_volumes:
-            self.mri_volumes[im].output_patient_folder(self._output_folder)
-        for an in self._annotation_volumes:
-            self._annotation_volumes[an].output_patient_folder(self._output_folder)
-        for at in self._atlas_volumes:
-            self._atlas_volumes[at].output_patient_folder(self._output_folder)
-        for rp in self._reportings:
-            self._reportings[rp].output_patient_folder(self._output_folder)
-        logging.info("Renamed current output directory to: {}".format(directory))
+    # def set_output_directory(self, directory: str) -> None:
+    #     """
+    #     DEPRECATED. The output directory is not allowed to be changed on the fly, newly created patients will have
+    #     the modified output directory.
+    #     """
+    #     new_output_folder = os.path.join(directory, self._display_name.strip().lower().replace(" ", '_'))
+    #     shutil.move(src=self._output_folder, dst=new_output_folder, copy_function=shutil.copytree)
+    #     self._output_directory = directory
+    #     self._output_folder = new_output_folder
+    #     for im in self.mri_volumes:
+    #         self.mri_volumes[im].output_patient_folder(self._output_folder)
+    #     for an in self._annotation_volumes:
+    #         self._annotation_volumes[an].output_patient_folder(self._output_folder)
+    #     for at in self._atlas_volumes:
+    #         self._atlas_volumes[at].output_patient_folder(self._output_folder)
+    #     for rp in self._reportings:
+    #         self._reportings[rp].output_patient_folder(self._output_folder)
+    #     logging.info("Renamed current output directory to: {}".format(directory))
 
     def set_active_investigation_timestamp(self, timestamp_uid: str) -> None:
         self._active_investigation_timestamp_uid = timestamp_uid
@@ -159,7 +159,9 @@ class PatientParameters:
         return self._active_investigation_timestamp_uid
 
     def get_active_investigation_timestamp(self) -> InvestigationTimestamp:
-        assert self.get_active_investigation_timestamp_uid() in list(self.investigation_timestamps.keys())
+        if self.get_active_investigation_timestamp_uid() not in list(self.investigation_timestamps.keys()):
+            raise ValueError(f"Requested investigation timestamp {self.get_active_investigation_timestamp_uid()} does"
+                             f"not exist in the list of timestamps!")
         return self.investigation_timestamps[self.get_active_investigation_timestamp_uid()]
 
     def release_from_memory(self) -> None:
@@ -181,11 +183,9 @@ class PatientParameters:
 
     def load_in_memory(self) -> None:
         """
-        When a patient has been manually selected to be visible, all data objects are loaded from disk and restored
-        in memory. Necessary for performing on-the-fly operations such as contrast adjustment for which a grip on the
-        raw MRI volumes is mandatory.
-        @TODO. Have to check the speed, but it might be too slow if many volumes/annotations/etc..., might be better
-        to load in memory only if the objects is actually being toggled for viewing.
+        Explicitly loads all data objects from disk into memory. This is used when a full reload is required,
+        e.g. when the user changes the display space in settings (Patient vs. MNI). Under normal patient selection,
+        volumes are loaded lazily on first display access via their display_volume property.
         """
         logging.debug("Loading patient {} from memory.".format(self._unique_id))
         try:

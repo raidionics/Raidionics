@@ -2,7 +2,7 @@ import traceback
 import shutil
 from aenum import Enum, unique
 import logging
-from typing import Union, Any, Tuple, List
+from typing import Union, Any, Tuple, List, Optional
 import numpy as np
 import nibabel as nib
 from nibabel.processing import resample_to_output
@@ -142,6 +142,9 @@ class AnnotationVolume:
                 self._resampled_input_volume = nib.load(self._resampled_input_volume_filepath).get_fdata()[:]
             else:
                 self.__generate_standardized_input_volume()
+            for k, fp in self.registered_volume_filepaths.items():
+                if k not in self._registered_volumes and os.path.exists(fp):
+                    self._registered_volumes[k] = nib.load(fp).get_fdata()[:]
             self.__generate_display_volume()
         except Exception as e:
             raise ValueError("[AnnotationStructure] Loading in memory failed with: {}".format(e))
@@ -352,7 +355,12 @@ class AnnotationVolume:
         logging.debug("Unsaved changes - Annotation volume display color edited.")
 
     @property
-    def display_volume(self) -> np.ndarray:
+    def display_volume(self) -> Optional[np.ndarray]:
+        """
+        Lazily loads the annotation volume from disk on first access after patient selection or memory release.
+        """
+        if self._display_volume is None:
+            self.load_in_memory()
         return self._display_volume
 
     # @TODO. Has to be updated to match the @getter @setter pattern.
@@ -517,17 +525,17 @@ class AnnotationVolume:
             # manually imported into the software.
             self._resampled_input_volume_filepath = os.path.join(self.output_patient_folder,
                                                                  parameters['resample_input_filepath'])
-            if os.path.exists(self._resampled_input_volume_filepath):
-                self._resampled_input_volume = nib.load(self._resampled_input_volume_filepath).get_fdata()[:]
-            else:
-                # Patient wasn't saved after loading, hence the volume was not stored on disk and must be recomputed
-                self.__generate_standardized_input_volume()
+            # if os.path.exists(self._resampled_input_volume_filepath):
+            #     self._resampled_input_volume = nib.load(self._resampled_input_volume_filepath).get_fdata()[:]
+            # else:
+            #     # Patient wasn't saved after loading, hence the volume was not stored on disk and must be recomputed
+            #     self.__generate_standardized_input_volume()
 
             if 'registered_volume_filepaths' in parameters.keys():
                 for k in list(parameters['registered_volume_filepaths'].keys()):
                     self.registered_volume_filepaths[k] = os.path.join(self.output_patient_folder,
                                                                        parameters['registered_volume_filepaths'][k])
-                    self.registered_volumes[k] = nib.load(self.registered_volume_filepaths[k]).get_fdata()[:]
+                    # self.registered_volumes[k] = nib.load(self.registered_volume_filepaths[k]).get_fdata()[:]
 
             self.set_annotation_class_type(anno_type=parameters['annotation_class'], manual=False)
             self.set_generation_type(generation_type=parameters['generation_type'], manual=False)

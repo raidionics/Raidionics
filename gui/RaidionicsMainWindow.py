@@ -25,6 +25,7 @@ from gui.UtilsWidgets.CustomQDialog.LogsViewerDialog import LogsViewerDialog
 from gui.UtilsWidgets.CustomQDialog.AboutDialog import AboutDialog
 from gui.UtilsWidgets.CustomQDialog.ResearchCommunityDialog import ResearchCommunityDialog
 from gui.UtilsWidgets.CustomQDialog.KeyboardShortcutsDialog import KeyboardShortcutsDialog
+from gui.PatientLoadWorker import PatientLoadWorker
 
 
 class WorkerThread(QThread):
@@ -77,6 +78,7 @@ class RaidionicsMainWindow(QMainWindow):
                 event.ignore()
         if self.logs_thread.isRunning():
             self.logs_thread.stop()
+            self.logs_thread.wait()
         logging.info("Graceful exit.")
 
     def resizeEvent(self, event):
@@ -474,8 +476,15 @@ class RaidionicsMainWindow(QMainWindow):
 
         """
         self.__on_single_patient_clicked()
-        self.single_patient_widget.on_patient_selected(patient_uid)
-        SoftwareConfigResources.getInstance().set_active_patient(patient_uid=patient_uid)
+        # Disconnect any previous worker to prevent stale GUI updates from a superseded patient selection.
+        if hasattr(self, '_patient_load_worker') and self._patient_load_worker.isRunning():
+            self._patient_load_worker.finished.disconnect()
+        self._patient_load_worker = PatientLoadWorker(patient_uid, None)
+        self._patient_load_worker.finished.connect(self.__on_patient_load_finished)
+        self._patient_load_worker.finished.connect(self._patient_load_worker.deleteLater)
+        self._patient_load_worker.start()
+        # self.single_patient_widget.on_patient_selected(patient_uid)
+        # SoftwareConfigResources.getInstance().set_active_patient(patient_uid=patient_uid)
 
     def __on_community_action_triggered(self):
         popup = ResearchCommunityDialog(self)

@@ -7,7 +7,7 @@ import json
 import pandas as pd
 import glob
 
-from tmp_dependencies.utils.data_structures.ReportingStructure import ReportingType
+from utils.data_structures.ReportingStructure import ReportingType
 from utils.data_structures.UserPreferencesStructure import UserPreferencesStructure
 from utils.data_structures.MRIVolumeStructure import MRISequenceType
 from utils.data_structures.AnnotationStructure import AnnotationClassType, AnnotationGenerationType
