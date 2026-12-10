@@ -38,6 +38,8 @@ class CustomQGraphicsView(QGraphicsView):
         self.left_button_on_hold = False
         self.zoom_ratio = 1.0  # Zoom ratio in the range [0.5, 4.0]
         self.clicked_right_pos = None
+        self.zoom_anchor_view_point = None  # Viewport position of the right button press, the zoom is centred on it
+        self.zoom_anchor_image_point = None  # Image position under zoom_anchor_view_point at the press
         self.slice = None
         self.display_2d = None
         self.original_2d_point = None  # 2d point position in the original MRI volume
@@ -173,6 +175,8 @@ class CustomQGraphicsView(QGraphicsView):
         if event.button() == Qt.RightButton:
             self.clicked_right_pos = event.globalPos()
             self.right_button_on_hold = True
+            self.zoom_anchor_view_point = event.position().toPoint()
+            self.zoom_anchor_image_point = self.inverse_map_transform.map(self.mapToScene(self.zoom_anchor_view_point))
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -193,6 +197,12 @@ class CustomQGraphicsView(QGraphicsView):
                 self.zoom_ratio = max(0.5, self.zoom_ratio - 0.025)
             # print("Debug - Zoom ratio: {}".format(self.zoom_ratio))
             self.__repaint_view()
+            # Scrolling so that the image position under the press point is back under it (as far as the scroll bars
+            # allow, an image smaller than the view stays centred)
+            anchor_scene_point = self.map_transform.map(self.zoom_anchor_image_point)
+            current_scene_point = self.mapToScene(self.zoom_anchor_view_point)
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() + round(anchor_scene_point.x() - current_scene_point.x()))
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() + round(anchor_scene_point.y() - current_scene_point.y()))
             self.clicked_right_pos = event.globalPos()
 
     def dragEnterEvent(self, event):

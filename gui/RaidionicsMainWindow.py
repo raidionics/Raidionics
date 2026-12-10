@@ -55,6 +55,8 @@ class RaidionicsMainWindow(QMainWindow):
             self.app.setWindowIcon(QIcon(os.path.join(os.path.dirname(os.path.realpath(__file__)),
                                                       'Images/raidionics-icon.png')))
             self.app.setStyle("Fusion")  # @TODO: Should we remove Fusion style? Looks strange on macOS
+        # The singleton must be fully built before the log thread reads it (it is published before its setup ends)
+        SoftwareConfigResources.getInstance()
         self.logs_thread = LogReaderThread()
         self.logs_thread.start()
         self.__set_interface()

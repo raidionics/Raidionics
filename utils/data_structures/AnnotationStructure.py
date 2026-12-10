@@ -486,9 +486,41 @@ class AnnotationVolume:
             self.__generate_standardized_input_volume()
             if self.output_patient_folder not in self.raw_input_filepath:
                 self.__generate_display_volume()
+            self.__parse_annotation_class()
         except Exception as e:
-            raise RuntimeError("""Initializing annotation structure from scratch failed  for: {} 
+            raise RuntimeError("""Initializing annotation structure from scratch failed  for: {}
             with: {}.""".format(self._raw_input_filepath, e))
+
+    def __parse_annotation_class(self) -> None:
+        """
+        Guessing the class from the file name, from the part after label/annotation when there is one (e.g.,
+        input-000-t1gd_label_TCE.nii.gz). Tumor (core) stays the default. Pipeline results set their class afterwards.
+        """
+        base_name = os.path.basename(self._raw_input_filepath).split('.')[0].lower()
+        label_match = re.search(r'(?:label|annotation)[-_](.+)$', base_name)
+        if label_match is not None:
+            base_name = label_match.group(1)
+
+        if re.search(r'brain', base_name):
+            self._annotation_class = AnnotationClassType.Brain
+        elif re.search(r'cavity|resection|(?<![a-z])rc(?![a-z])', base_name):
+            self._annotation_class = AnnotationClassType.Cavity
+        elif re.search(r'necro|(?<![a-z])(nec|ncr)(?![a-z])', base_name):
+            self._annotation_class = AnnotationClassType.Necrosis
+        elif re.search(r'tumou?r[-_]?ce|enhanc|(?<![a-z])(tce|et)(?![a-z])', base_name):
+            self._annotation_class = AnnotationClassType.TumorCE
+        elif re.search(r'edema|oedema|snfh|(?<![a-z])ed(?![a-z])', base_name):
+            self._annotation_class = AnnotationClassType.Edema
+        elif re.search(r'flair', base_name):
+            self._annotation_class = AnnotationClassType.FLAIRChanges
+        elif re.search(r'whole|(?<![a-z])wt(?![a-z])', base_name):
+            self._annotation_class = AnnotationClassType.WT
+        elif re.search(r'lung', base_name):
+            self._annotation_class = AnnotationClassType.Lungs
+        elif re.search(r'airway', base_name):
+            self._annotation_class = AnnotationClassType.Airways
+        else:
+            self._annotation_class = AnnotationClassType.Tumor
 
     def __reload_from_disk(self, parameters: dict) -> None:
         """

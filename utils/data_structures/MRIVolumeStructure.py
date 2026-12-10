@@ -535,14 +535,15 @@ class MRIVolume:
             raise RuntimeError("""Reloading radiological structure from disk failed for {} with {}.""".format(self.display_name, e))
 
     def __parse_sequence_type(self):
+        """
+        Guessing the sequence from the file name, e.g. t2f, t2-flair or t2_tirm as FLAIR, t1gd or t1ce as T1-CE.
+        """
         base_name = self.unique_id.lower()
-        if "t2" in base_name and "tirm" in base_name:
+        if re.search(r'flair|tirm|(?<![a-z])t2[-_]?f(?![a-z])', base_name):
             self._sequence_type = MRISequenceType.FLAIR
-        elif "flair" in base_name:
-            self._sequence_type = MRISequenceType.FLAIR
-        elif "t2" in base_name:
+        elif re.search(r't2', base_name):
             self._sequence_type = MRISequenceType.T2
-        elif "gd" in base_name:
+        elif re.search(r'gd|contrast|(?<![a-z])t1[-_]?ce?(?![a-z])', base_name):
             self._sequence_type = MRISequenceType.T1c
         else:
             self._sequence_type = MRISequenceType.T1w
